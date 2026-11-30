@@ -87,6 +87,26 @@ function cleanText(value: string) {
 
 type Selection = ReturnType<CheerioAPI>;
 
+type PlatformCard = {
+  name: string;
+  logo: string;
+  accepts: string[];
+  fit: string;
+  accent?: string;
+};
+
+type CompareRow = {
+  name: string;
+  logo?: string;
+  value: string;
+  fit: string;
+};
+
+type RichBlock = {
+  token: string;
+  jsx: string;
+};
+
 function styleNumber(style: string, property: string) {
   const match = style.match(new RegExp(`${property}\\s*:\\s*([\\d.]+)`, "i"));
   return match ? Number(match[1]) : 0;
@@ -141,6 +161,122 @@ function normalizeWechatBlocks($: CheerioAPI, content: Selection) {
     const text = cleanText(node.text());
     if (/^[A-Z][A-Z0-9 &/+.-]{1,15}$/.test(text) && !/[a-z]/.test(text)) node.remove();
   });
+}
+
+function isPlatformCard($: CheerioAPI, node: Parameters<CheerioAPI>[0]) {
+  const card = $(node);
+  const style = card.attr("style") ?? "";
+  if (!/flex\s*:\s*1\s+1\s+0/.test(style)) return false;
+  const hasLogo = card.find("img").toArray().some((image) => /logo$/i.test(cleanText($(image).attr("alt") ?? "")));
+  return hasLogo || /5\s*家\s*MoR/i.test(cleanText(card.text()));
+}
+
+function normalizeImageUrl(src: string | undefined) {
+  if (!src) return "";
+  return src.startsWith("//") ? `https:${src}` : src.replace(/^http:\/\//i, "https://");
+}
+
+function platformCardFromNode($: CheerioAPI, node: Parameters<CheerioAPI>[0]): PlatformCard | undefined {
+  const card = $(node);
+  const paragraphs = card.find("p").toArray().map((paragraph) => cleanText($(paragraph).text())).filter(Boolean);
+  const name = paragraphs[0];
+  if (!name || /5\s*家\s*MoR/i.test(name)) return undefined;
+
+  const logo = normalizeImageUrl(
+    card.find("img").toArray()
+      .map((image) => $(image))
+      .find((image) => /logo$/i.test(cleanText(image.attr("alt") ?? "")))
+      ?.attr("src"),
+  );
+  if (!logo) return undefined;
+
+  const accepts = card.find("span").toArray()
+    .map((span) => $(span))
+    .filter((span) => {
+      const style = span.attr("style") ?? "";
+      const text = cleanText(span.text());
+      return /border-radius/.test(style) && /padding/.test(style) && !span.find("img").length && text.length > 0 && text.length <= 12;
+    })
+    .map((span) => cleanText(span.text()))
+    .filter((text, index, list) => text && list.indexOf(text) === index);
+
+  const fit = paragraphs.length > 1 ? paragraphs.at(-1) ?? "" : "";
+  const accent = card.attr("style")?.match(/border-top\s*:\s*3px\s+solid\s+(#[0-9a-f]{3,8})/i)?.[1];
+
+  return { name, logo, accepts, fit, ...(accent ? { accent } : {}) };
+}
+
+function platformGridBlock($: CheerioAPI, content: Selection, index: number): RichBlock | undefined {
+  const candidates = content.find("section").toArray().filter((node) => {
+    const section = $(node);
+    const directSections = section.children("section");
+    if (directSections.length < 2 || section.children().length !== directSections.length) return false;
+    return section.find("section").toArray().filter((child) => isPlatformCard($, child)).length >= 2;
+  }).map((node) => $(node));
+
+  const containers = candidates.filter((candidate) => !candidates.some((other) => (
+    other[0] !== candidate[0] && $.contains(other[0], candidate[0])
+  )));
+  const container = containers.find((candidate) => (
+    candidate.find("section").toArray().filter((node) => isPlatformCard($, node)).length >= 3
+  ));
+  if (!container) return undefined;
+
+  const cards = container.find("section").toArray()
+    .filter((node) => isPlatformCard($, node))
+    .map((node) => platformCardFromNode($, node))
+    .filter((card): card is PlatformCard => Boolean(card));
+  if (cards.length < 2) return undefined;
+
+  const showSummary = container.find("section").toArray()
+    .some((node) => /5\s*家\s*MoR/i.test(cleanText($(node).text())));
+  const token = `LEXNOTEPLATFORMGRID${index}END`;
+  const payload = JSON.stringify({ cards, showSummary }).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  const jsx = `\`\`\`note-platform-grid\n${payload}\n\`\`\``;
+  container.replaceWith($("<p></p>").text(token));
+  return { token, jsx };
+}
+
+function compareTableBlock($: CheerioAPI, content: Selection, index: number): RichBlock | undefined {
+  const table = content.find("section").toArray()
+    .map((node) => $(node))
+    .find((section) => {
+      const style = section.attr("style") ?? "";
+      if (!/border\s*:\s*1px\s+solid\s+#e6eaef/i.test(style)) return false;
+      const rows = section.children("p").toArray().filter((row) => $(row).children("span").length >= 3);
+      return rows.length >= 3 && rows.some((row) => $(row).find("img").length > 0);
+    });
+  if (!table) return undefined;
+
+  const rows = table.children("p").toArray()
+    .map((row) => $(row))
+    .filter((row) => row.children("span").length >= 3);
+  const headerCells = rows.find((row) => !row.find("img").length)?.children("span").toArray()
+    .map((cell) => cleanText($(cell).text())) ?? [];
+
+  const data = rows.flatMap((row): CompareRow[] => {
+    const cells = row.children("span").toArray().map((cell) => $(cell));
+    if (!cells.length || !row.find("img").length) return [];
+    const first = cells[0].clone();
+    first.find("img").remove();
+    const name = cleanText(first.text());
+    if (!name) return [];
+    const logo = normalizeImageUrl(cells[0].find("img").first().attr("src"));
+    return [{
+      name,
+      ...(logo ? { logo } : {}),
+      value: cleanText(cells[1]?.text() ?? ""),
+      fit: cleanText(cells.slice(2).map((cell) => cell.text()).join(" ")),
+    }];
+  });
+  if (data.length < 2) return undefined;
+
+  const token = `LEXNOTECOMPARETABLE${index}END`;
+  const rowsJson = JSON.stringify(data).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  const headersJson = JSON.stringify(headerCells).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  const jsx = `\`\`\`note-compare\n{"rows":${rowsJson},"headers":${headersJson}}\n\`\`\``;
+  table.replaceWith($("<p></p>").text(token));
+  return { token, jsx };
 }
 
 function plainTextMarkdown(value: string) {
@@ -269,6 +405,18 @@ export async function parseArticle(input: {
     }
   });
 
+  const richBlocks: RichBlock[] = [];
+  for (let index = 0; index < 4; index += 1) {
+    const block = platformGridBlock($, content, index);
+    if (!block) break;
+    richBlocks.push(block);
+  }
+  for (let index = 0; index < 4; index += 1) {
+    const block = compareTableBlock($, content, index);
+    if (!block) break;
+    richBlocks.push(block);
+  }
+
   content.find("[style], [class]").removeAttr("style").removeAttr("class");
   content.find("*").each((_, element) => {
     const attributes = { ...element.attribs };
@@ -311,6 +459,10 @@ export async function parseArticle(input: {
     .replace(/\n{3,}/g, "\n\n")
     .replace(/[ \t]+\n/g, "\n")
     .trim();
+
+  for (const block of richBlocks) {
+    markdown = markdown.replace(block.token, `\n\n${block.jsx}\n\n`);
+  }
 
   const images: ImportedImage[] = [];
   let totalBytes = 0;

@@ -1,9 +1,10 @@
-import type { ComponentPropsWithoutRef } from "react";
+import { Children, isValidElement, type ComponentProps, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { MDXRemote } from "next-mdx-remote/rsc";
 import remarkGfm from "remark-gfm";
 
 import { NoteDetail } from "@/components/sections/note-detail";
+import { NoteCompare, NotePlatformGrid } from "@/components/sections/note-richtext";
 import { toNoteSummary } from "@/content/notes";
 import { getAllNotesWithRemote, getNoteWithRemoteBySlug } from "@/content/remote-notes";
 import { safeImageSrc } from "@/lib/media";
@@ -47,7 +48,7 @@ const mdxComponents = {
       </a>
     );
   },
-  img: ({ src, alt, ...props }: ComponentPropsWithoutRef<"img">) => {
+  img: ({ src, alt, className, ...props }: ComponentPropsWithoutRef<"img">) => {
     const source = typeof src === "string" ? safeImageSrc(src) : src;
     if (alt && /^\d{2}$/.test(alt.trim())) {
       return (
@@ -56,7 +57,53 @@ const mdxComponents = {
         </span>
       );
     }
-    return <img {...props} src={source} alt={alt ?? ""} referrerPolicy="no-referrer" loading="lazy" decoding="async" />;
+    const inlineLogo = Boolean(alt && /logo$/i.test(alt.trim()));
+    return (
+      <img
+        {...props}
+        className={[inlineLogo ? "note-inline-logo" : "", className ?? ""].filter(Boolean).join(" ") || undefined}
+        src={source}
+        alt={alt ?? ""}
+        referrerPolicy="no-referrer"
+        loading="lazy"
+        decoding="async"
+      />
+    );
+  },
+  pre: ({ children, ...props }: ComponentPropsWithoutRef<"pre">) => {
+    const code = Children.toArray(children)[0];
+    if (!isValidElement<{ className?: string; children?: ReactNode }>(code)) {
+      return <pre {...props}>{children}</pre>;
+    }
+    const language = code.props.className?.match(/(?:^|\s)language-([\w-]+)/)?.[1];
+    const raw = String(code.props.children ?? "").trim();
+
+    try {
+      if (language === "note-platform-grid") {
+        const data = JSON.parse(raw) as { cards?: unknown; showSummary?: unknown };
+        if (!Array.isArray(data.cards)) return <pre {...props}>{children}</pre>;
+        return (
+          <NotePlatformGrid
+            cards={data.cards as ComponentProps<typeof NotePlatformGrid>["cards"]}
+            showSummary={data.showSummary === true}
+          />
+        );
+      }
+      if (language === "note-compare") {
+        const data = JSON.parse(raw) as { rows?: unknown; headers?: unknown };
+        if (!Array.isArray(data.rows)) return <pre {...props}>{children}</pre>;
+        return (
+          <NoteCompare
+            rows={data.rows as ComponentProps<typeof NoteCompare>["rows"]}
+            headers={Array.isArray(data.headers) ? data.headers.filter((item): item is string => typeof item === "string") : []}
+          />
+        );
+      }
+    } catch {
+      return <pre {...props}>{children}</pre>;
+    }
+
+    return <pre {...props}>{children}</pre>;
   },
 };
 
