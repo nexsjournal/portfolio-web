@@ -254,6 +254,9 @@ export const products: Product[] = [
     sizeEn: "99 MB",
     platform: "macOS",
     platformEn: "macOS",
+    platformUrl: "https://github.com/nexsjournal/aray-studio-new",
+    actionLabel: "GitHub",
+    actionLabelEn: "GitHub",
     features: [
       "屏幕、窗口或区域录制，支持系统声音、麦克风与摄像头",
       "多轨时间线：切分、重排、转场、变速、章节、缩放与打码",
@@ -270,7 +273,7 @@ export const products: Product[] = [
       "MP4, GIF, and SRT export at 1080p60, with per-clip camera layouts",
       "A local HTTP agent endpoint lets Codex or Claude Code control the running app",
     ],
-    iconSrc: "/assets/products/aray-studio/icon.svg",
+    iconSrc: "/assets/products/aray-studio/icon.png",
     screenshots: [
       "/assets/products/aray-studio/screens/01.webp",
       "/assets/products/aray-studio/screens/02.webp",
@@ -278,8 +281,8 @@ export const products: Product[] = [
       "/assets/products/aray-studio/screens/04.webp",
     ],
     screenshotLayout: "desktop",
-    screenshotWidth: 1600,
-    screenshotHeight: 1000,
+    screenshotWidth: 2400,
+    screenshotHeight: 1401,
   },
   {
     slug: "colpix",
