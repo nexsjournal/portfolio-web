@@ -50,12 +50,8 @@ const mdxComponents = {
   },
   img: ({ src, alt, className, ...props }: ComponentPropsWithoutRef<"img">) => {
     const source = typeof src === "string" ? safeImageSrc(src) : src;
-    if (alt && /^\d{2}$/.test(alt.trim())) {
-      return (
-        <span className="note-sequence-mark" aria-hidden="true">
-          <img src={source} alt="" referrerPolicy="no-referrer" decoding="async" />
-        </span>
-      );
+    if (alt && /^\d{1,2}$/.test(alt.trim())) {
+      return null;
     }
     const inlineLogo = Boolean(alt && /logo$/i.test(alt.trim()));
     return (
@@ -70,6 +66,24 @@ const mdxComponents = {
       />
     );
   },
+  p: ({ children, ...props }: ComponentPropsWithoutRef<"p">) => {
+    const meaningful = Children.toArray(children).filter((child) => (
+      typeof child !== "string" || child.trim().length > 0
+    ));
+    const onlyChild = meaningful[0];
+    const isImage = meaningful.length === 1
+      && isValidElement<{ src?: unknown }>(onlyChild)
+      && typeof onlyChild.props.src === "string";
+    if (isImage) {
+      return <figure className="note-figure">{meaningful[0]}</figure>;
+    }
+    return <p {...props}>{children}</p>;
+  },
+  table: ({ children, ...props }: ComponentPropsWithoutRef<"table">) => (
+    <div className="note-table-wrap">
+      <table {...props}>{children}</table>
+    </div>
+  ),
   pre: ({ children, ...props }: ComponentPropsWithoutRef<"pre">) => {
     const code = Children.toArray(children)[0];
     if (!isValidElement<{ className?: string; children?: ReactNode }>(code)) {

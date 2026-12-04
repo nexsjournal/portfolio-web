@@ -223,9 +223,102 @@ html:has(.studio-page) body {
 .studio-note-list button { border: 0; background: transparent; color: #9f2f2f; font: inherit; font-size: 0.8rem; cursor: pointer; }
 .studio-empty { padding-block: 0.8rem; }
 
+.studio-photo-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.9rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-photo-list li {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--portfolio-line);
+  border-radius: 14px;
+  background: var(--portfolio-paper);
+}
+
+.studio-photo-list li.is-hidden {
+  border-style: dashed;
+  opacity: 0.72;
+}
+
+.studio-photo-preview {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--portfolio-highlight);
+}
+
+.studio-photo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 240ms ease;
+}
+
+.studio-photo-preview:hover img {
+  transform: scale(1.025);
+}
+
+.studio-photo-preview span {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.18rem 0.45rem;
+  border-radius: 999px;
+  background: rgb(12 19 27 / 0.74);
+  color: #fff;
+  font-size: 0.64rem;
+  font-weight: 650;
+}
+
+.studio-photo-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.65rem 0.6rem;
+  border-top: 1px solid var(--portfolio-line);
+}
+
+.studio-photo-meta time {
+  color: var(--portfolio-muted);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+.studio-photo-meta button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #9f2f2f;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.studio-photo-meta button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+a.studio-inline-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  text-decoration: none;
+}
+
 @media (max-width: 620px) {
   .studio-page { width: min(100% - 1.25rem, 54rem); padding-top: 0.8rem; }
   .studio-fields { grid-template-columns: 1fr; }
   .studio-card-heading { display: grid; }
   .studio-note-list li { align-items: flex-start; }
+  .studio-photo-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

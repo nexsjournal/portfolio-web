@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import type { NoteSummary } from "@/content/notes";
 import { useSiteLanguage } from "@/context/site-language";
@@ -29,6 +29,22 @@ type NoteDetailProps = {
 export function NoteDetail({ note, previous, next, children }: NoteDetailProps) {
   const { lang } = useSiteLanguage();
   const copy = notesCopy[lang];
+  const proseRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const root = proseRef.current;
+    if (!root) return;
+
+    root.querySelectorAll<HTMLParagraphElement>(".note-figure + p").forEach((paragraph) => {
+      if (paragraph.querySelector("img")) return;
+      const text = paragraph.textContent?.trim() ?? "";
+      const alt = paragraph.previousElementSibling?.querySelector("img")?.getAttribute("alt")?.trim() ?? "";
+      const isCaption = text.length > 0
+        && text.length <= 180
+        && (/^(截图|示意图|图|来源|备注)[:：]/.test(text) || (alt.length > 0 && text === alt));
+      paragraph.classList.toggle("note-figure-caption", isCaption);
+    });
+  }, [note.slug]);
 
   return (
     <>
@@ -63,7 +79,7 @@ export function NoteDetail({ note, previous, next, children }: NoteDetailProps) 
             </div>
           ) : null}
 
-          <div className="note-prose">{children}</div>
+          <div className="note-prose" ref={proseRef}>{children}</div>
 
           <nav className="notes-pagination" aria-label={lang === "zh" ? "文章导航" : "Post navigation"}>
             {previous ? (

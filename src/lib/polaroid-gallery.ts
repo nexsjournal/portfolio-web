@@ -1,16 +1,25 @@
-import { list, put } from "@vercel/blob";
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { del, list, put } from "@vercel/blob";
+import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const GALLERY_PREFIX = "polaroids/";
 const QUOTA_PATH = "polaroids/quota-status.json";
 const LOCAL_GALLERY_ROOT = path.join(process.cwd(), ".data", "polaroids");
 const LOCAL_GALLERY_URL = "/api/polaroids";
+const HIDDEN_POLAROID_IDS = new Set([
+  "polaroids/2026-12-04/5c14dcdc-f4cc-4a29-8232-33e8ef5afa7d.jpg",
+  "polaroids/2026-11-28/16dbe280-d969-4173-9aff-1469fa47f7f7.jpg",
+  "polaroids/2026-11-24/797fd431-e56c-44eb-bbcb-aaba8a594216.jpg",
+]);
 
 export type GalleryPhoto = {
   id: string;
   url: string;
   uploadedAt: string;
+};
+
+export type StudioGalleryPhoto = GalleryPhoto & {
+  hidden: boolean;
 };
 
 export function polaroidGalleryConfigured() {
@@ -61,7 +70,15 @@ export async function savePolaroidPhoto(image: Buffer) {
 }
 
 export async function listPolaroidPhotos(limit = 1000): Promise<GalleryPhoto[]> {
-  if (!blobConfigured()) return localGalleryEnabled() ? listLocalPolaroidPhotos(limit) : [];
+  return (await listAllPolaroidPhotos(limit))
+    .filter((photo) => !photo.hidden)
+    .map((photo) => ({ id: photo.id, url: photo.url, uploadedAt: photo.uploadedAt }));
+}
+
+export async function listAllPolaroidPhotos(limit = 1000): Promise<StudioGalleryPhoto[]> {
+  if (!blobConfigured()) {
+    return localGalleryEnabled() ? listLocalPolaroidPhotos(limit) : [];
+  }
 
   try {
     const result = await list({ prefix: GALLERY_PREFIX, limit });
@@ -71,12 +88,31 @@ export async function listPolaroidPhotos(limit = 1000): Promise<GalleryPhoto[]> 
         id: blob.pathname,
         url: blob.url,
         uploadedAt: new Date(blob.uploadedAt).toISOString(),
+        hidden: HIDDEN_POLAROID_IDS.has(blob.pathname),
       }))
       .sort((a, b) => Date.parse(b.uploadedAt) - Date.parse(a.uploadedAt));
   } catch (error) {
     console.error("[polaroid-gallery]", error instanceof Error ? error.message : "Unknown gallery error");
     return [];
   }
+}
+
+export async function deletePolaroidPhoto(id: string) {
+  const blobId = /^polaroids\/\d{4}-\d{2}-\d{2}\/[a-f0-9-]{36}\.jpg$/.test(id);
+  const localId = /^\d{4}-\d{2}-\d{2}\/[a-f0-9-]{36}\.jpg$/.test(id);
+  if (!blobId && !localId) return false;
+
+  if (blobConfigured()) {
+    if (!blobId) return false;
+    await del([id]);
+    return true;
+  }
+
+  if (!localGalleryEnabled() || !localId) return false;
+  const filePath = localPolaroidFilePath(id.split("/"));
+  if (!filePath) return false;
+  await unlink(filePath);
+  return true;
 }
 
 export type PolaroidQuotaStatus = {
@@ -128,10 +164,10 @@ export async function getPolaroidQuotaStatus(): Promise<PolaroidQuotaStatus | nu
   }
 }
 
-async function listLocalPolaroidPhotos(limit: number): Promise<GalleryPhoto[]> {
+async function listLocalPolaroidPhotos(limit: number): Promise<StudioGalleryPhoto[]> {
   try {
     const days = await readdir(LOCAL_GALLERY_ROOT, { withFileTypes: true });
-    const photos: GalleryPhoto[] = [];
+    const photos: StudioGalleryPhoto[] = [];
 
     for (const day of days) {
       if (!day.isDirectory() || !/^\d{4}-\d{2}-\d{2}$/.test(day.name)) continue;
@@ -146,6 +182,7 @@ async function listLocalPolaroidPhotos(limit: number): Promise<GalleryPhoto[]> {
           id: `${day.name}/${file.name}`,
           url: `${LOCAL_GALLERY_URL}/${day.name}/${file.name}`,
           uploadedAt: info.mtime.toISOString(),
+          hidden: HIDDEN_POLAROID_IDS.has(`polaroids/${day.name}/${file.name}`),
         });
       }
     }

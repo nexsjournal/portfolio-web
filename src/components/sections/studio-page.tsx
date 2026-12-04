@@ -8,12 +8,23 @@ import type { NoteSummary } from "@/content/notes";
 type Session = { configured: boolean; authenticated: boolean; user?: string };
 type Mode = "url" | "html" | "text";
 type ImportResult = { title: string; url: string; images: number };
+type StudioPhoto = { id: string; url: string; uploadedAt: string; hidden: boolean };
 
 const modeLabels: Record<Mode, string> = {
   url: "公众号链接",
   html: "完整 HTML",
   text: "纯文本",
 };
+
+function formatPhotoDate(value: string) {
+  return new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
 
 export function StudioPage() {
   const [session, setSession] = useState<Session | null>(null);
@@ -31,6 +42,9 @@ export function StudioPage() {
   const [optimizing, setOptimizing] = useState(false);
   const [mediaMessage, setMediaMessage] = useState("");
   const [notes, setNotes] = useState<NoteSummary[]>([]);
+  const [photos, setPhotos] = useState<StudioPhoto[]>([]);
+  const [photoMessage, setPhotoMessage] = useState("");
+  const [deletingPhoto, setDeletingPhoto] = useState("");
 
   const loadNotes = useCallback(async () => {
     const response = await fetch("/api/studio/notes", { cache: "no-store" });
@@ -43,15 +57,29 @@ export function StudioPage() {
     setNotes(data.notes);
   }, []);
 
+  const loadPhotos = useCallback(async () => {
+    const response = await fetch("/api/studio/polaroids", { cache: "no-store" });
+    if (response.status === 401) {
+      setSession({ configured: true, authenticated: false });
+      return;
+    }
+    if (!response.ok) return;
+    const data = await response.json() as { photos: StudioPhoto[] };
+    setPhotos(data.photos);
+  }, []);
+
   useEffect(() => {
     fetch("/api/studio/session", { cache: "no-store" })
       .then((response) => response.json() as Promise<Session>)
       .then((data) => {
         setSession(data);
-        if (data.authenticated) void loadNotes();
+        if (data.authenticated) {
+          void loadNotes();
+          void loadPhotos();
+        }
       })
       .catch(() => setError("无法连接后台服务。"));
-  }, [loadNotes]);
+  }, [loadNotes, loadPhotos]);
 
   async function login(event: FormEvent) {
     event.preventDefault();
@@ -68,6 +96,7 @@ export function StudioPage() {
       setPassword("");
       setSession({ configured: true, authenticated: true, user });
       await loadNotes();
+      await loadPhotos();
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : "登录失败。");
     } finally {
@@ -113,6 +142,7 @@ export function StudioPage() {
     await fetch("/api/studio/logout", { method: "POST" });
     setSession({ configured: true, authenticated: false });
     setNotes([]);
+    setPhotos([]);
   }
 
   async function remove(slug: string, title: string) {
@@ -128,6 +158,32 @@ export function StudioPage() {
       setError(removeError instanceof Error ? removeError.message : "删除失败。");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function removePhoto(photo: StudioPhoto) {
+    if (!window.confirm("删除这张照片？照片墙会立即更新，且无法撤销。")) return;
+    setDeletingPhoto(photo.id);
+    setError("");
+    setPhotoMessage("");
+    try {
+      const response = await fetch("/api/studio/polaroids", {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: photo.id }),
+      });
+      const data = await response.json() as { error?: string };
+      if (response.status === 401) {
+        setSession({ configured: true, authenticated: false });
+        throw new Error("登录已过期，请重新登录。");
+      }
+      if (!response.ok) throw new Error(data.error ?? "删除失败。");
+      setPhotoMessage("照片已删除，照片墙已更新。");
+      await loadPhotos();
+    } catch (removeError) {
+      setError(removeError instanceof Error ? removeError.message : "删除失败。");
+    } finally {
+      setDeletingPhoto("");
     }
   }
 
@@ -163,6 +219,13 @@ export function StudioPage() {
       setOptimizing(false);
     }
   }
+
+  const visiblePhotoCount = photos.filter((photo) => !photo.hidden).length;
+  const hiddenPhotoCount = photos.length - visiblePhotoCount;
+  const orderedPhotos = [...photos].sort((a, b) => (
+    Number(a.hidden) - Number(b.hidden)
+    || Date.parse(b.uploadedAt) - Date.parse(a.uploadedAt)
+  ));
 
   return (
     <main className="studio-page">
@@ -333,6 +396,45 @@ export function StudioPage() {
                 ))}
               </ul>
             ) : <p className="studio-empty">还没有通过后台发布的文章。</p>}
+          </section>
+
+          <section className="studio-card">
+            <div className="studio-card-heading">
+              <div>
+                <p className="studio-kicker">POLAROID WALL</p>
+                <h2>照片墙</h2>
+                <p>删除拍得不好的照片，前台会立即更新，不需要提交或重新部署。</p>
+              </div>
+              <div className="studio-heading-actions">
+                <span>
+                  {visiblePhotoCount} 张展示{hiddenPhotoCount ? ` · ${hiddenPhotoCount} 张已隐藏` : ""}
+                </span>
+                <Link href="/polaroids" target="_blank" className="studio-inline-action">查看照片墙 ↗</Link>
+              </div>
+            </div>
+            {photoMessage ? <p className="studio-message studio-success" role="status">{photoMessage}</p> : null}
+            {orderedPhotos.length ? (
+              <ul className="studio-photo-list">
+                {orderedPhotos.map((photo) => (
+                  <li key={photo.id} className={photo.hidden ? "is-hidden" : undefined}>
+                    <a href={photo.url} target="_blank" rel="noreferrer" className="studio-photo-preview">
+                      <img src={photo.url} alt="" loading="lazy" decoding="async" />
+                      {photo.hidden ? <span>仅后台可见</span> : null}
+                    </a>
+                    <div className="studio-photo-meta">
+                      <time dateTime={photo.uploadedAt}>{formatPhotoDate(photo.uploadedAt)}</time>
+                      <button
+                        type="button"
+                        onClick={() => removePhoto(photo)}
+                        disabled={Boolean(deletingPhoto)}
+                      >
+                        {deletingPhoto === photo.id ? "删除中…" : "删除"}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="studio-empty">照片墙还没有照片。</p>}
           </section>
         </>
       )}

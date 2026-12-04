@@ -395,9 +395,16 @@ export async function parseArticle(input: {
       image.remove();
       return;
     }
+    const alt = cleanText(image.attr("alt") ?? "");
+    if (/^\d{1,2}$/.test(alt)) {
+      const holder = image.parent();
+      image.remove();
+      if (holder.is("p, section, figure") && !holder.find("img").length && !cleanText(holder.text())) holder.remove();
+      return;
+    }
     const normalizedUrl = src.startsWith("//") ? `https:${src}` : src.replace(/^http:\/\//i, "https://");
     image.attr("src", normalizedUrl);
-    image.attr("alt", cleanText(image.attr("alt") ?? ""));
+    image.attr("alt", alt);
     if (imageMode === "upload") {
       const marker = `lex-image-${String(index).padStart(2, "0")}`;
       imageSources.push({ marker, url: normalizedUrl });

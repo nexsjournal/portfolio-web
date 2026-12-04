@@ -3692,6 +3692,7 @@ body.portfolio-camera-open {
   .portfolio-dock {
     --dock-item-size: clamp(0px, (100vw - 36px) / 8, 40px);
     width: auto;
+    max-width: calc(100vw - 1.5rem);
     top: auto;
     left: 50%;
     bottom: max(0.75rem, env(safe-area-inset-bottom));
@@ -3714,6 +3715,7 @@ body.portfolio-camera-open {
 
   .portfolio-dock .portfolio-nav-settings {
     width: auto;
+    min-width: 0;
     flex-direction: row;
     gap: 1px;
     margin-top: 0;
@@ -3721,6 +3723,10 @@ body.portfolio-camera-open {
     overflow: visible;
     border: 0;
     border-left: 1px solid var(--portfolio-line);
+  }
+
+  .portfolio-dock:is(:hover, :focus-within) .portfolio-nav-settings {
+    width: auto;
   }
 
   .portfolio-dock :is(a, button),
